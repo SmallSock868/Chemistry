@@ -1354,7 +1354,42 @@ html.cosmic .organic-diagram .visual-inspect-btn{min-height:30px;padding:4px 5px
  html.cosmic .organic-diagram .visual-size-menu>summary{width:26px;height:26px}
  html.cosmic .organic-diagram .visual-heading b{display:none}
 }
-</style></head>
+</style><style>
+/* The readout stays in place while a finger moves across the graph. */
+.graph-visual .visual-scroll{overscroll-behavior-y:auto;overscroll-behavior-x:contain}
+.graph-visual .visual-swipe{display:none}
+.graph-visual .point-track,.graph-visual .point-strip{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:crosshair}
+.graph-visual .point-track{fill:transparent;pointer-events:all}
+.graph-visual .point-strip{display:grid;place-items:center;min-height:36px;margin:0 8px;cursor:ew-resize;color:#a5acb6;font-size:12px;line-height:1.45;outline-offset:-2px;border-radius:6px}
+.point-strip:focus-visible{outline:1px solid var(--visual-a)}
+.point-strip>*{grid-area:1/1;display:flex;align-items:center;justify-content:center;gap:6px 14px;flex-wrap:wrap}
+.point-strip .point-tip{gap:7px}
+.point-tip svg{width:15px!important;height:15px!important;min-width:0!important}
+.point-strip .point-data{color:#f3f5f8;font:500 13px/1.5 ui-monospace,monospace;letter-spacing:-.02em;padding:3px 0}
+.point-data span{white-space:nowrap}
+.point-data span+span{color:var(--ink)}
+.point-data span+span:before{content:'';display:inline-block;width:11px;border-top:2px var(--dash) currentColor;vertical-align:middle;margin-right:5px}
+.point-strip:not([data-active]) .point-data,.point-strip[data-active] .point-tip{visibility:hidden}
+.graph-visual svg .point-hair{stroke:#e5ebf1;stroke-opacity:.67;stroke-dasharray:3 4;stroke-width:1;vector-effect:non-scaling-stroke}
+.graph-visual svg .point-dot{stroke:#000;stroke-width:2;fill:var(--ink);vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 3px #0009)}
+@media(max-width:600px){.point-strip .point-data{font-size:12px;column-gap:10px}}
+.graph-visual .point-strip{container-type:inline-size}
+.point-data .axis-pair{display:flex;gap:12px;align-items:baseline}
+.axis-pair small{color:#bcc5d0;font:inherit}
+.axis-pair small:not(:empty):before{content:'·';margin-right:12px;color:#838c98}
+@container(max-width:440px){
+ .point-strip .point-data{font-size:12px;gap:2px 8px;min-height:46px;align-content:center}
+ .point-strip .point-data.multi{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));text-align:center}
+ .point-data.multi .axis-pair{grid-column:1/-1;justify-content:center}
+ .point-data.multi span+span:before{width:8px;margin-right:4px}
+}
+@container(max-width:305px){
+ .point-strip .point-data.multi{font-size:11px;column-gap:0}
+}
+.point-strip .axis-pair b{font-weight:500}
+.point-strip .axis-pair b[hidden]+small:before{content:none}
+</style>
+</head>
 <body>
 <div id="cosmic-sky" aria-hidden="true" hidden><canvas></canvas><canvas></canvas></div>
 <div id="orbit-root" hidden></div>
@@ -1936,6 +1971,136 @@ function svgText(x,y,label,attrs=''){return `<text x="${x}" y="${y}" ${attrs}>${
 function safeNumber(n){return Number.isFinite(Number(n))?Number(n):0}
 function plotLabel(n){return Math.abs(n)>0&&Math.abs(n)<.001?Number(n.toPrecision(2)).toExponential():String(Number(n.toPrecision(5)))}
 let graphRenderCount=0;
+// Read only the data drawn on the axes. Never use the answer or solution.
+function graphReader(v,left,top,right,bottom){
+ const {xMin,xMax,yMin,yMax,xLabel,yLabel,xTicks,xTickLabels}=v;
+ const lines=v.series.map((s,i)=>({...s,i})).filter(s=>s.points.length&&!s.markerOnly);
+ if(!lines.length)return {overlay:'',strip:''};
+ const ink=s=>'--ink:var(--visual-'+('abc'[s.i%3])+');--dash:'+(s.dashed?'dashed':'solid');
+ const data={xMin,xMax,yMin,yMax,xLabel,yLabel,xTicks,log:!!xTickLabels&&/log scale/i.test(xLabel),lines,
+  anchors:[...(v.guides||[]).map(g=>g.x),...v.series.filter(s=>s.markerOnly).flatMap(s=>s.points.map(p=>p[0]))]};
+ const overlay=`<g class="point-overlay" pointer-events="none" visibility="hidden"><line class="point-hair" y1="${top}" y2="${bottom}"/>${lines.map(s=>`<circle class="point-dot" r="5" style="${ink(s)}"/>`).join('')}</g><rect class="point-track" x="${left}" y="${top}" width="${right-left}" height="${bottom-top}"/>`;
+ const strip=`<div class="point-strip" tabindex="0" role="slider" aria-label="${esc(xLabel)}. Slide or use the arrow keys to read points" data-plot="${esc(JSON.stringify(data))}"><span class="point-tip" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="M4 5 1 8l3 3M12 5l3 3-3 3M1 8h14M8 1v14"/><circle cx="8" cy="8" r="2" fill="black"/></svg>Slide to read points</span><span class="point-data${lines.length>1?' multi':''}" aria-hidden="true"><span class="axis-pair"><b></b><small></small></span>${lines.map(s=>`<span style="${ink(s)}"></span>`).join('')}</span></div>`;
+ return {overlay,strip};
+}
+function bindGraphReader(figure,svg,port){
+ const strip=figure.querySelector('.point-strip');if(!strip)return;
+ const {xMin,xMax,yMin,yMax,xLabel,yLabel,xTicks,log,lines,anchors}=JSON.parse(strip.dataset.plot);
+ strip.removeAttribute('data-plot');
+ const track=svg.querySelector('.point-track'),overlay=svg.querySelector('.point-overlay'),hair=overlay.firstElementChild;
+ const dots=overlay.querySelectorAll('circle'),fields=strip.querySelectorAll('.point-data>span');
+ const {x:left,y:top,width,height}=track.getBBox(),span=xMax-xMin;
+ const X=x=>left+width*(x-xMin)/span,Y=y=>top+height*(yMax-y)/(yMax-yMin);
+ const close=(a,b)=>Math.abs(a-b)<span*1e-10;
+ const unit=label=>label.includes(' / ')&&!label.endsWith(')')?' '+label.split(' / ').at(-1).replace(' (log scale)',''):'';
+ const xUnit=log?' a.u.':unit(xLabel),yUnit=unit(yLabel);
+ const fmt=n=>Math.abs(n)<1e-13?'0':Math.abs(n)<.001?Number(n.toPrecision(4)).toExponential():plotLabel(n);
+ const multi=lines.length>1;
+ const setText=(el,text)=>{if(!el.firstChild)el.appendChild(document.createTextNode(text));else if(el.firstChild.data!==text)el.firstChild.data=text};
+ const shortName=(name,i)=>name?.match(/^(?:Bond |Trial )?([AB]|I{1,3})(?: ·|$)/)?.[1]||name?.split(' ')[0].match(/^(Ag|Mg|Metal|Water)$/)?.[0]||['I','II','III','IV','V','VI'][i];
+ const names=lines.map((s,i)=>multi?shortName(s.name,i):yLabel==='pH'?'pH':!yUnit?'y':'');
+ if(multi)setText(fields[0].lastElementChild,yUnit.trim()||(yLabel==='pH'?'pH':''));
+ 
+ const displayX=x=>log?10**x:x;
+ const discrete=lines.every(s=>s.mode==='stem')||/^(Isotope mass|Binding energy|Electron removed|Principal shell)/.test(xLabel);
+ const values=[],important=[...anchors];
+ for(const s of lines){
+  // Some legacy spectra draw each signal as baseline, peak, baseline.
+  if(discrete){
+   const peaks=new Map();
+   for(const [x,y] of s.points)peaks.set(x,Math.max(peaks.get(x)??-Infinity,y));
+   s.points=[...peaks];
+  }
+  s.points.sort((a,b)=>a[0]-b[0]);
+  s.points.forEach(([x,y],i,pts)=>{
+   if(x<xMin||x>xMax||y<yMin||y>yMax)return;
+   values.push(x);
+   if(i&&i+1<pts.length&&pts[i+1][0]-pts[i-1][0]<span*.002&&Math.abs(pts[i+1][1]-pts[i-1][1])>(yMax-yMin)*.15)anchors.push(x);
+   if(s.markers||pts.length<=12||i&&i+1<pts.length&&(y-pts[i-1][1])*(pts[i+1][1]-y)<0)important.push(x);
+  });
+ }
+ if(!values.length){strip.remove();track.remove();return}
+ const stops=values.sort((a,b)=>a-b).filter((x,i,a)=>!i||!close(x,a[i-1]));
+ const lo=stops[0],hi=stops.at(-1),clamp=x=>Math.min(hi,Math.max(lo,x));
+ const ticks=(xTicks||[]).filter(x=>x>=lo&&x<=hi);
+ const nearest=(xs,x)=>xs.reduce((a,b)=>Math.abs(b-x)<=Math.abs(a-x)?b:a,Infinity);
+ function sample(pts,x){
+  const j=pts.findIndex(p=>p[0]>=x||close(p[0],x));
+  if(j<0)return null;
+  const [b,v]=pts[j];if(close(b,x))return [v,false];
+  if(discrete||!j)return null;
+  const [a,u]=pts[j-1];return [u+(v-u)*(x-a)/(b-a),true];
+ }
+ let current=lo,drag=null,keyboard=false;
+ // Keep the marker visible when the available plot width changes.
+ if(typeof ResizeObserver!=='undefined'){
+  const observer=new ResizeObserver(()=>{if(strip.hasAttribute('data-active'))show(current)});
+  observer.observe(svg);
+ }
+ strip.setAttribute('aria-valuemin',displayX(lo));strip.setAttribute('aria-valuemax',displayX(hi));
+ function show(x,scroll=false){
+  current=x;
+  const px=X(x),scale=track.getBoundingClientRect().width/width||1;
+  const xText=!xTicks?.length?'':fmt(displayX(x))+xUnit;
+  setText(fields[0].firstElementChild,xText);fields[0].firstElementChild.hidden=!xText;
+  const spoken=[xText?xLabel.split(' / ')[0]+' '+xText:'Reaction progress'];
+  hair.setAttribute('x1',px);hair.setAttribute('x2',px);
+  lines.forEach((s,i)=>{
+   const pair=sample(s.points,x),dot=dots[i],field=fields[i+1];
+   const visible=pair&&pair[0]>=yMin-(yMax-yMin)*1e-10&&pair[0]<=yMax+(yMax-yMin)*1e-10;
+   dot.setAttribute('visibility',visible?'inherit':'hidden');
+   field.hidden=!visible;if(!visible)return;
+   const [y,estimated]=pair;
+   dot.setAttribute('cx',px);dot.setAttribute('cy',Y(y));dot.setAttribute('r',5/scale);
+   const val=(estimated?'≈':'')+fmt(y),label=names[i];
+   setText(field,(label?label+' ':'')+val+(multi?'':yUnit));
+   spoken.push((s.name||yLabel)+' '+val+yUnit);
+  });
+  strip.setAttribute('aria-valuenow',displayX(x));strip.setAttribute('aria-valuetext',spoken.join(', '));
+  strip.dataset.active='';overlay.setAttribute('visibility','visible');
+  if(scroll&&port.scrollWidth>port.clientWidth){
+   const box=port.getBoundingClientRect(),p=track.getBoundingClientRect().left+(px-left)*scale;
+   port.scrollLeft+=p<box.left+15?p-box.left-15:p>box.right-15?p-box.right+15:0;
+  }
+ }
+ function hide(){delete strip.dataset.active;overlay.setAttribute('visibility','hidden')}
+ function read(e,target){
+  const bar=target===strip,box=target.getBoundingClientRect();if(!box.width)return;
+  const x=clamp(xMin+span*(e.clientX-box.left)/box.width);
+  if(discrete)return show(nearest(stops,x),bar);
+  const delta=span/box.width;
+  // Favor labeled positions and equivalence guides even on a steep curve.
+  for(const [xs,r] of [[anchors,4],[important,4],[ticks,3],[stops,1.15]]){
+   const n=nearest(xs,x);if(Math.abs(n-x)<=r*delta)return show(clamp(n),bar);
+  }
+  show(x,bar);
+ }
+ for(const t of [track,strip]){
+  t.addEventListener('pointerdown',e=>{
+   if(!e.isPrimary||e.button!==0||drag!==null)return;
+   drag=e.pointerId;keyboard=false;
+   if(e.isTrusted)t.setPointerCapture(e.pointerId);
+   read(e,t);
+  });
+  t.addEventListener('pointermove',e=>{
+   if(drag===e.pointerId||drag===null&&t===track&&e.pointerType==='mouse'&&!e.buttons){keyboard=false;read(e,t)}
+  });
+  t.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&drag===null&&!keyboard)hide()});
+  const finish=e=>{if(drag===e.pointerId){drag=null;if(e.type==='pointercancel')hide()}};
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])t.addEventListener(type,finish);
+ }
+ strip.addEventListener('focus',()=>{if(drag===null&&strip.matches(':focus-visible')){keyboard=true;show(current,true)}});
+ strip.addEventListener('blur',()=>{keyboard=false;if(drag===null)hide()});
+ strip.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){hide();return}
+  const forward=['ArrowRight','ArrowUp'].includes(e.key);
+  if(!forward&&!['ArrowLeft','ArrowDown','Home','End'].includes(e.key))return;
+  e.preventDefault();keyboard=true;
+  const next=forward?stops.find(p=>p>current&&!close(p,current)):stops.findLast(p=>p<current&&!close(p,current));
+  show(e.key==='Home'?lo:e.key==='End'?hi:next??(forward?hi:lo),true);
+ });
+ show(lo);hide();
+}
 function graphSVG(v){
  const compact=!!window.matchMedia?.('(max-width: 600px)').matches;
  const left=compact?64:82,right=compact?400:608,top=62,bottom=322,width=compact?420:640,height=400,clip='plot-clip-'+(++graphRenderCount);
@@ -1959,7 +2124,8 @@ function graphSVG(v){
  out+='</g>';
  for(const m of v.guides||[])if(m.label)out+=svgText(Math.min(right-6,Math.max(left+6,X(m.x))),top-10,m.label,'class="guide-label" text-anchor="middle"');
  for(const a of v.annotations||[])out+=svgText(X(a.x),Y(a.y),a.text,`class="plot-annotation" text-anchor="${['start','middle','end'].includes(a.anchor)?a.anchor:'middle'}" font-weight="700"`);
- return {body:out,viewBox:`0 0 ${width} ${height}`,compact};
+ const reader=graphReader(v,left,top,right,bottom);
+ return {body:out+reader.overlay,strip:reader.strip,viewBox:`0 0 ${width} ${height}`,compact};
 }
 const VALENCE={H:1,B:3,C:4,N:5,O:6,F:7,P:5,S:6,Cl:7,Xe:8};
 function lewisAtom(el,x,y,pairs=[]){return {el,x,y,pairs}}
@@ -2058,7 +2224,7 @@ function renderQuestionVisual(q){
  if(!diagram)return '';
  const uid='diagram-'+String(q.instanceId||q.templateId||'current').replace(/[^a-zA-Z0-9-]/g,'');
  const legend=v.type==='graph'?(v.series||[]).filter(s=>s.name).map((s,i)=>`<span><i class="legend-mark" style="border-color:${['var(--visual-a)','var(--visual-b)','var(--visual-c)'][i%3]};${s.dashed?'border-top-style:dashed':''}"></i>${esc(s.name)}</span>`).join(''):particleLegend(v.key||[]);
- return `<figure class="question-visual ${v.type==='graph'?'graph-visual':''}"><div class="visual-heading"><span>${esc(v.heading||'Read the diagram')}</span><span>${esc({graph:'GRAPH',lewis:'LEWIS STRUCTURE',model:'MOLECULAR MODEL',particles:'PARTICLE VIEW',cell:'ELECTROCHEMICAL CELL'}[v.type])}</span><button class="visual-inspect-btn" data-inspect-visual>Enlarge ↗</button></div><div class="visual-scroll" tabindex="0" aria-label="Question diagram; scroll horizontally if needed"><svg data-compact="${!!diagram.compact}" style="${v.type==='particles'&&v.panels.length>1?'min-width:500px':''}" role="img" aria-labelledby="${uid}-title ${uid}-desc" viewBox="${diagram.viewBox}" xmlns="http://www.w3.org/2000/svg"><title id="${uid}-title">${esc(v.heading||'Chemistry diagram')}</title><desc id="${uid}-desc">${esc(v.alt||v.caption||'Use the labeled diagram to answer the question.')}</desc>${diagram.body}</svg></div>${legend?`<div class="visual-legend">${legend}</div>`:''}<figcaption class="visual-caption">${esc(v.caption||'Use the labels and the stated conditions to answer.')}<span class="visual-swipe">Swipe the diagram sideways if part of it is offscreen.</span></figcaption>${v.type==='graph'?graphTable(v):''}</figure>`;
+ return `<figure class="question-visual ${v.type==='graph'?'graph-visual':''}"><div class="visual-heading"><span>${esc(v.heading||'Read the diagram')}</span><span>${esc({graph:'GRAPH',lewis:'LEWIS STRUCTURE',model:'MOLECULAR MODEL',particles:'PARTICLE VIEW',cell:'ELECTROCHEMICAL CELL'}[v.type])}</span><button class="visual-inspect-btn" data-inspect-visual>Enlarge ↗</button></div>${diagram.strip||''}<div class="visual-scroll" tabindex="0" aria-label="Question diagram; scroll horizontally if needed"><svg data-compact="${!!diagram.compact}" style="${v.type==='particles'&&v.panels.length>1?'min-width:500px':''}" role="img" aria-labelledby="${uid}-title ${uid}-desc" viewBox="${diagram.viewBox}" xmlns="http://www.w3.org/2000/svg"><title id="${uid}-title">${esc(v.heading||'Chemistry diagram')}</title><desc id="${uid}-desc">${esc(v.alt||v.caption||'Use the labeled diagram to answer the question.')}</desc>${diagram.body}</svg></div>${legend?`<div class="visual-legend">${legend}</div>`:''}<figcaption class="visual-caption">${esc(v.caption||'Use the labels and the stated conditions to answer.')}<span class="visual-swipe">Swipe the diagram sideways if part of it is offscreen.</span></figcaption>${v.type==='graph'?graphTable(v):''}</figure>`;
 }
 function graphSpec(spec){return {type:'graph',xMin:0,yMin:0,...spec}}
 function evenly(max,n=4){return Array.from({length:n+1},(_,i)=>Number((i*max/n).toPrecision(10)))}
@@ -4699,6 +4865,7 @@ function bindVisualSizing(){
   if(svg.tagName==='CANVAS')mountMolecule(svg);
   const width=svg.getBoundingClientRect().width,available=visualAvailableWidth(figure);if(!width||!available)return;
   const holder=document.createElement('div');holder.className='visual-size-canvas';port.insertBefore(holder,svg);holder.appendChild(svg);
+  if(figure.classList.contains('graph-visual'))bindGraphReader(figure,svg,port);
   attachVisualSizeMenu(figure,figure.querySelector('.visual-heading'));
   figure.dataset.visualBaseWidth=String(width);const organic=figure.classList.contains('organic-diagram');
   figure.dataset.visualBaseRatio=String(organic?1:width/available);figure.dataset.visualResizeReady='true';figure.dataset.visualNaturalWidth=String(organic?(parseFloat(svg.style.getPropertyValue('--plate-width'))||850):(svg.viewBox?.baseVal?.width||width));figure.dataset.visualViewportWidth=String(available);
