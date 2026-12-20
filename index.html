@@ -2818,6 +2818,117 @@ ap11Register(9,'maximum-voltage','Released skill: select a half-cell for maximum
 ap11Register(9,'gibbs-to-voltage','Released skill: electron count connects reaction energy and voltage','case',()=>{const G=one([-120,-180,90,150]),F=96485;return ap11Q('26-2C',{title:'Infer a signed voltage from a balanced reaction',context:`For the model reaction 2 M(s) +3 N²⁺(aq) → 2 M³⁺(aq) +3 N(s), ΔG° = ${G.toFixed(1)} kJ per mole of reaction as written. M and N denote hypothetical metals. Use F = 96485 C/mol e⁻.`,task:'Calculate E°cell for the reaction in the stated direction, in V. Include the sign.',expected:-G*1000/(6*F),unit:'V',hints:['Find the electron amount transferred by the balanced equation.','ΔG° = −nFE°; convert kJ to J before solving.'],steps:['Two M atoms each lose three electrons, so n = 6 mol e⁻ per mol reaction.',`E° = −(${G}×1000)/(6×96485) = ${show(-G*1000/(6*F),6)} V.`,G<0?'Negative ΔG° gives positive E° for this direction.':'Positive ΔG° gives negative E° for this direction.'],chemistry:'Reaction energy scales with the balanced electron amount, while voltage measures energy per unit charge.',mathematics:'Balance electrons, convert energy units, and retain the sign in −ΔG°/(nF).',audit:{kind:'ap11-gibbs-voltage',G}})});
 ap11Register(9,'high-T-favorability','Released skill: infer thermodynamic signs from a temperature pattern','quick',()=>ap11Choice('26-4C','Infer the signs required by high-temperature favorability','A reaction is unfavorable under standard conditions at low temperature but favorable at sufficiently high temperature. Assume ΔH° and ΔS° have fixed signs over that range.','Which sign combination can produce this pattern?','ΔH° > 0 and ΔS° > 0: the −TΔS° term eventually outweighs the positive enthalpy.',['ΔH° < 0 and ΔS° > 0: this is unfavorable at every low temperature.','ΔH° > 0 and ΔS° < 0: the entropy term eventually becomes negative.','ΔH° < 0 and ΔS° < 0: this becomes more favorable as temperature increases.'],'In ΔG° = ΔH°−TΔS°, a positive entropy change supplies an increasingly negative contribution as temperature rises, overcoming a positive enthalpy at a threshold.'));
 ap11Register(9,'external-power','Released skill: explain the need for an electrolytic power source','quick',()=>ap11Choice('24-3D','Interpret a negative cell potential','An overall electroplating reaction has E°cell = −0.42 V in the desired plating direction. Consider standard conditions.','Why is an external electrical source needed?','The desired direction has positive ΔG° = −nFE°, so electrical work must drive it.',['A negative E° means that atoms gain negative mass during plating.','Multiplying every reaction coefficient by two makes E° positive.','The reaction is already spontaneous in the desired direction because electrons have negative charge.'],'A negative standard cell potential corresponds to a positive standard Gibbs change for the reaction as written. A sufficient applied voltage drives the nonspontaneous process.'));
+// Original AP practice. Register before the unit and review indexes are built.
+{
+ const register=(u,key,title,style,build)=>addAP('practice-'+key,u,2,title,()=>({...build(),title}),style);
+ function explain(u,key,title,context,task,right,wrong,why){
+  register(u,key,title,'quick',()=>ap10Choice(context,task,right,wrong,why));
+ }
+ function solve(u,key,title,values,build,style='case'){
+  register(u,key,title,style,()=>{
+   const [context,task,expected,unit,hints,steps,chemistry,visual]=build(one(values));
+   return ap10Q({context,task,expected,unit,hints,steps,chemistry,mathematics:steps.at(-1),visual,...(u<=2?{exact:true}:{acceptanceAbs:Math.abs(expected)*.005})});
+  });
+ }
+ function plot(heading,xLabel,yLabel,points,precision){
+  const rows=points.map(([x,y])=>[x,y.toFixed(precision)]);
+  return graphSpec({heading,xLabel,yLabel,xMax:points.at(-1)[0],yMax:Math.max(...points.map(p=>p[1])),xTicks:points.map(p=>p[0]),yTicks:evenly(Math.max(...points.map(p=>p[1]))),series:[{name:heading,points,markers:true}],table:{headers:[xLabel,yLabel],rows},caption:'Markers show the recorded values. Read the marked points for your calculation.'});
+ }
+ solve(1,'hydrate-residue','Identify an unknown hydrate',[3,5,7],n=>[
+  'A 1.000 g sample of anhydrous salt X has 0.01000 mol of X. A separate sample of X·nH₂O weighs '+(2+.36*n).toFixed(3)+' g before heating and 2.000 g at constant mass. Only water escapes. Use 18.00 g/mol for H₂O.',
+  'How many water molecules are present per formula unit of X in the hydrate?',n,'',
+  ['Find the mass lost on heating.','Divide moles of water by moles of dry salt.'],
+  ['The dry residue contains 0.02000 mol X.','The mass lost is '+(.36*n).toFixed(3)+' g, or '+(.02*n).toFixed(4)+' mol H₂O.','n = '+(.02*n).toFixed(4)+' / 0.02000 = '+n+'.'],
+  'The hydrate formula gives a particle ratio, so the masses must first be converted to moles.']);
+ explain(1,'radial-peaks','Compare two photoelectron spectra','A spectrometer measures the 1s peaks of isolated neutral carbon and nitrogen atoms.','Why is the nitrogen 1s peak at higher binding energy?',
+  'Nitrogen has an additional proton, and the added 2p electron shields the inner electrons poorly.',
+  ['Nitrogen has three 1s electrons, which increase the binding energy.','Carbon has fewer occupied principal shells than nitrogen.','A nitrogen 1s electron is farther from the nucleus because its principal quantum number is larger.'],
+  'Both atoms have a filled 1s subshell. The stronger nuclear attraction in nitrogen makes a core electron harder to remove.');
+ solve(2,'sigma-pi-count','Count bonds in an unsaturated chain',[1,2,3],n=>[
+  'A molecule has the condensed structure H₂C=CH–(CH₂)'+['','₁','₂','₃'][n]+'–C≡N. The parenthesized group occurs '+n+' time'+(n===1?'':'s')+'.',
+  'How many sigma (σ) bonds does the entire molecule contain, including bonds to hydrogen?',6+3*n,'',
+  ['Count one σ bond per connected pair of atoms.','Count the bonds to hydrogen separately from the backbone.'],
+  ['The continuous chain contains '+(4+n)+' nonhydrogen atoms, giving '+(3+n)+' σ bonds.','There are '+(3+2*n)+' C–H bonds.','Total = '+(3+n)+' + '+(3+2*n)+' = '+(6+3*n)+' σ bonds.'],
+  'Double and triple bonds each contain one σ bond. Their additional bonds are π bonds.']);
+ explain(2,'bond-dipole-cancel','Distinguish two molecular dipoles','CO₂ and SO₂ each have two polar bonds to oxygen. Only SO₂ has a permanent molecular dipole.','Which structural feature explains the observation?',
+  'SO₂ is bent, so its two bond dipoles have a nonzero vector sum.',
+  ['The two C–O bonds are nonpolar because both contain oxygen.','A lone pair forces the O–S–O angle to be 180°.','Resonance eliminates all bond dipoles in SO₂.'],
+  'The two equal dipoles in linear CO₂ cancel. The lone pair on sulfur produces a bent arrangement of the two S–O bonds.');
+ solve(3,'gas-intercept','Measure a trapped gas volume',[10,15,20],v=>[
+  'A syringe and its connecting tube contain a fixed amount of ideal gas at constant temperature. The syringe reads 40.0 mL at 100.0 kPa. At 20.0 mL the pressure is '+(100*(40+v)/(20+v)).toFixed(2)+' kPa. The tube volume is constant and excluded from both readings.',
+  'Calculate the internal volume of the tube in mL.',v,'mL',
+  ['Include the tube in both total volumes.','Set P₁(40.0 + V) equal to P₂(20.0 + V).'],
+  ['Boyle’s law applies to all the gas, including the gas in the tube.','Collect V terms on one side.','V = (40.0P₁ − 20.0P₂)/(P₂ − P₁) ≈ '+v.toFixed(1)+' mL.'],
+  'The gas in the tube shares the syringe pressure and occupies part of the total volume.']);
+ explain(3,'mixture-boiling','Compare vapor pressures after mixing','A student dissolves a nonvolatile molecular solute in water. Assume ideal solution behavior at a fixed temperature.','Why does the equilibrium vapor pressure fall?',
+  'The mole fraction of water decreases, reducing its equilibrium partial pressure.',
+  ['Water molecules lose average kinetic energy at the same temperature.','The nonvolatile solute supplies a large negative partial pressure.','The molar mass of each water molecule increases.'],
+  'For an ideal solution, water vapor pressure equals the water mole fraction times the pure-water vapor pressure. The solute contributes negligible vapor pressure.');
+ solve(4,'back-titration','Measure an antacid by back titration',[10,15,20],v=>[
+  'An antacid tablet reacts with 50.00 mL of 0.2000 M HCl. After CO₂ is expelled, the leftover acid requires '+v.toFixed(2)+' mL of 0.1000 M NaOH for neutralization. Only CaCO₃ in the tablet reacts with acid. Use 100.1 g/mol for CaCO₃.',
+  'What mass of CaCO₃ was in the tablet, in grams?',(10-.1*v)*.05005,'g',
+  ['The NaOH measures acid left over.','Each carbonate ion consumes two H⁺ ions.'],
+  ['Initially there are 10.00 mmol HCl. The excess is '+(.1*v).toFixed(3)+' mmol.','CaCO₃ + 2 HCl → CaCl₂ + H₂O + CO₂.','Mass = ('+(10-.1*v).toFixed(2)+' / 2) × 0.1001 = '+((10-.1*v)*.05005).toPrecision(3)+' g.'],
+  'Subtract unreacted acid before applying the carbonate stoichiometry.']);
+ explain(4,'wet-filter','Diagnose an elevated chloride result','A student precipitates all chloride in a sample as AgCl, filters the solid, and weighs it while some rinse water remains. No precipitate was lost.','How does this affect the chloride amount calculated from the mass?',
+  'It is too high because water mass is attributed to AgCl.',
+  ['It is too low because water lowers the molar mass of AgCl.','It is unchanged because water contributes no chloride ions.','It is too low because the number of moles of chloride doubles on precipitation.'],
+  'The calculation divides the measured mass by the molar mass of dry AgCl. Residual water inflates the numerator.');
+ solve(5,'reactant-rate','Calculate a product formation rate',[.04,.06,.08],d=>[
+  'In a rigid vessel, 2 N₂O₅(g) → 4 NO₂(g) + O₂(g). The graph shows the measured concentration of N₂O₅.',
+  'What is the average rate of formation of NO₂ in mol/L/s from 10 s to 30 s?',d/10,'M/s',
+  ['Use only the two endpoints of the requested interval.','Two NO₂ molecules form for each N₂O₅ molecule consumed.'],
+  ['[N₂O₅] falls by '+d.toFixed(3)+' M over 20 s.','The average NO₂ formation rate is 2 × '+d.toFixed(3)+' / 20 = '+(d/10).toFixed(5)+' M/s.'],
+  'Formation rates are positive. The coefficient ratio converts reactant disappearance into product formation.',
+  plot('Dinitrogen pentoxide remaining','Time / s','[N₂O₅] / M',[[0,.300],[10,.200],[20,.200-.6*d],[30,.200-d],[40,.200-1.25*d]],3)],'visual');
+ explain(5,'intermediate-test','Test a proposed mechanism','Step 1 is NO₂ + NO₂ → NO₃ + NO (slow). Step 2 is NO₃ + CO → NO₂ + CO₂ (fast). Both are elementary steps.','Which species is an intermediate, and what rate law follows if step 1 controls the rate?',
+  'NO₃ is an intermediate and rate = k[NO₂]².',
+  ['NO₃ is a catalyst and rate = k[NO₂][CO].','CO is an intermediate and rate = k[CO].','NO₂ is a catalyst and rate = k[NO₃][CO].'],
+  'NO₃ forms and is then consumed. Two NO₂ molecules collide in the slow elementary step, so its rate is proportional to [NO₂]².');
+ solve(6,'latent-cooling','Use a cooling plateau to measure fusion enthalpy',[40,60,80],t=>[
+  'A 0.250 mol sample of a pure liquid loses energy at a constant 25.0 J/s. It freezes completely during the horizontal segment of the cooling curve. Ignore the container heat capacity.',
+  'Find the positive molar enthalpy of fusion in kJ/mol.',t/10,'kJ/mol',
+  ['Measure the duration of the flat segment.','Multiply the duration by the cooling power, then divide by moles.'],
+  ['The plateau lasts '+t+' s, so freezing releases '+25*t+' J.','ΔHfus = '+25*t+' / (1000 × 0.250) = '+(t/10).toFixed(2)+' kJ/mol.'],
+  'Melting requires the same amount of energy that freezing releases at the transition temperature.',
+  plot('Cooling at constant power','Time / s','Temperature / °C',[[0,80],[20,60],[20+t,60],[40+t,30]],1)],'visual');
+ explain(6,'calorimeter-loss','Trace a heat leak','A reaction warms a coffee-cup calorimeter above room temperature. Some heat escapes to the room before the highest temperature is recorded. All other heat capacities are accounted for.','How does the heat leak affect the calculated reaction enthalpy?',
+  'The calculated ΔH is less negative than the true value.',
+  ['The calculated ΔH is more negative than the true value.','The sign must become positive even though the solution warmed.','The enthalpy is unchanged because heat loss leaves the chemical equation unchanged.'],
+  'The observed temperature rise is smaller, so the inferred heat absorbed by the calorimeter and solution is too small. The negative reaction enthalpy is therefore closer to zero.');
+ solve(7,'selective-precipitation','Find the onset of precipitation',[.010,.020,.040],c=>[
+  'An aqueous solution contains '+c.toFixed(4)+' M F⁻. A concentrated CaCl₂ solution is added slowly. Assume negligible dilution and ideal behavior. For CaF₂, Ksp = 4.00 × 10⁻¹¹. Ignore other equilibria.',
+  'What free Ca²⁺ concentration in mol/L is required to reach the precipitation threshold?',4e-11/c**2,'M',
+  ['Write the dissolution equation.','At the threshold, Qsp equals Ksp and fluoride is already present.'],
+  ['CaF₂(s) ⇌ Ca²⁺(aq) + 2 F⁻(aq).','[Ca²⁺] = Ksp/[F⁻]² = '+(4e-11/c**2).toExponential(2)+' M.'],
+  'The supplied fluoride concentration fixes the common-ion term. Its exponent comes from the dissolution coefficient.']);
+ explain(7,'argon-piston','Add an inert gas under a piston','N₂O₄(g) ⇌ 2 NO₂(g) is at equilibrium in a piston at fixed temperature. Argon is added at constant total pressure. Assume ideal gases.','Which change follows the expansion?',
+  'Both reacting partial pressures fall by the same factor, making Qp smaller than Kp and favoring NO₂ formation.',
+  ['The reacting partial pressures stay constant because total pressure is constant.','Kp increases because the volume increases.','Qp increases because NO₂ has the larger coefficient, favoring N₂O₄ formation.'],
+  'Each reacting partial pressure is multiplied by a factor f below one. The numerator of Qp gains f² and its denominator gains f, giving Qp = fKp.');
+ solve(8,'buffer-target','Prepare a buffer at a target pH',[1,2,4],r=>[
+  'A student starts with 50.00 mL of 0.1000 M weak monoprotic acid HA and adds 0.1000 M NaOH. The acid has pKa = 4.500. Assume ideal buffer behavior and use Henderson–Hasselbalch.',
+  'How many mL of NaOH are needed for a final pH of '+(4.5+Math.log10(r)).toFixed(3)+'?',50*r/(1+r),'mL',
+  ['Convert the pH difference to the ratio of conjugate base to acid.','Each added OH⁻ converts one HA to one A⁻.'],
+  ['The required A⁻/HA ratio is approximately '+r+'.','With equal stock concentrations, V/(50.00 − V) = '+r+'.','V = 50.00 × '+r+' / '+(1+r)+' = '+(50*r/(1+r)).toPrecision(3)+' mL.'],
+  'The added base simultaneously increases conjugate base and decreases the remaining acid.']);
+ explain(8,'buffer-capacity-dilution','Compare two buffers at the same pH','Two equal-volume buffers contain the same weak acid and its sodium salt. Buffer X contains 0.200 M of each component. Buffer Y contains 0.0200 M of each. Assume ideal behavior.','Which comparison is correct when the same small amount of HCl is added to each?',
+  'They start at the same pH, but X undergoes a smaller pH decrease.',
+  ['X starts one pH unit higher because it contains ten times as much salt.','Both undergo the same pH change because their initial ratios match.','Y undergoes a smaller pH decrease because it contains less weak acid.'],
+  'The ratios determine initial pH. The added H⁺ consumes a smaller fraction of the conjugate base in X, so its ratio changes less.');
+ solve(9,'current-efficiency','Determine electroplating efficiency',[.70,.80,.90],f=>[
+  'A current of 2.00 A passes through a Cu²⁺ solution. Some current drives a side reaction. Use F = 96500 C/mol e⁻ and 63.5 g/mol for Cu. Only copper accumulates on the cathode.',
+  'Using the mass gain after 965 s, what percentage of the current deposited copper?',100*f,'%',
+  ['Convert current and time to total charge.','Cu²⁺ + 2 e⁻ → Cu. Compare actual and theoretical mass gains.'],
+  ['The total charge is 1930 C, equivalent to 0.0200 mol e⁻.','The theoretical copper mass is 0.0100 × 63.5 = 0.635 g.','Efficiency = '+(.635*f).toFixed(4)+' / 0.635 × 100 = '+(100*f).toFixed(1)+'%.'],
+  'Only charge used to reduce Cu²⁺ contributes to the copper mass.',
+  plot('Copper deposited','Time / s','Mass gain / g',[0,193,386,579,772,965].map(t=>[t,t/965*.635*f]),4)],'visual');
+ explain(9,'scaled-cell','Scale a balanced cell reaction','A galvanic reaction transfers two moles of electrons per mole of reaction and has E°cell = +0.60 V. A student doubles every coefficient without reversing the reaction.','How do E°cell and ΔG° change for the doubled equation?',
+  'E°cell remains +0.60 V and ΔG° becomes twice as negative.',
+  ['E°cell doubles and ΔG° remains unchanged.','E°cell is halved and ΔG° remains unchanged.','Both E°cell and ΔG° double.'],
+  'ΔG° = −nFE°cell. Doubling the reaction doubles n and the free energy change, leaving the energy per unit charge unchanged.');
+}
+
 /* Unit metadata is assigned only after every question template has registered. */
 for(const t of BANK){if(!t.apUnit)t.apUnit=LEGACY_UNIT_BY_TEMPLATE[t.id];if(!unitInfo(t.apUnit))throw Error('Unmapped question template: '+t.id)}
 const TEMPLATE_BY_ID=new Map(BANK.map(t=>[t.id,t]));
